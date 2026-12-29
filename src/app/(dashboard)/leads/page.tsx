@@ -45,12 +45,29 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
   const parsedPage = Number.parseInt(params.page ?? "1", 10);
   const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
 
-  // Fetch distinct country codes for filter dropdown
-  const { data: countryRows } = await supabase
-    .from("leads")
-    .select("country_code")
-    .eq("owner_id", user.id)
-    .not("country_code", "is", null);
+  // Fetch distinct country codes, sender accounts, and templates in parallel
+  const [
+    { data: countryRows },
+    { data: senderAccounts },
+    { data: templates },
+  ] = await Promise.all([
+    supabase
+      .from("leads")
+      .select("country_code")
+      .eq("owner_id", user.id)
+      .not("country_code", "is", null),
+    supabase
+      .from("sender_accounts")
+      .select("*")
+      .eq("owner_id", user.id)
+      .order("channel", { ascending: false })
+      .order("label", { ascending: true }),
+    supabase
+      .from("message_templates")
+      .select("*")
+      .eq("owner_id", user.id)
+      .order("created_at", { ascending: false }),
+  ]);
 
   const countries = Array.from(
     new Set(
@@ -211,6 +228,8 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
         pageSize={PAGE_SIZE}
         countries={countries}
         filters={{ q, status, country, channel }}
+        senderAccounts={senderAccounts ?? []}
+        templates={templates ?? []}
       />
     </div>
   );

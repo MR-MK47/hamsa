@@ -10,6 +10,7 @@ import {
   ExternalLinkIcon,
   MoreHorizontalIcon,
   SearchIcon,
+  SendIcon,
   Trash2Icon,
   UploadIcon,
   UsersIcon,
@@ -57,6 +58,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { LeadStatusSelect } from "@/components/hamsa/lead-status-select";
+import { BulkQueueDialog } from "@/components/hamsa/bulk-queue-dialog";
 
 export type LeadChannelActivity = {
   whatsapp: boolean;
@@ -80,6 +82,8 @@ type LeadsTableClientProps = {
     country: string;
     channel: string;
   };
+  senderAccounts: Tables<"sender_accounts">[];
+  templates: Tables<"message_templates">[];
 };
 
 function ChannelPill({
@@ -124,11 +128,16 @@ export function LeadsTableClient({
   pageSize,
   countries,
   filters,
+  senderAccounts,
+  templates,
 }: LeadsTableClientProps) {
   const router = useRouter();
   const [isNavigating, startTransition] = useTransition();
   const [searchText, setSearchText] = useState(filters.q);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [queueOpen, setQueueOpen] = useState(false);
+
+  const selectedLeads = leads.filter((l) => selectedIds.includes(l.id));
 
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const startIndex = totalCount === 0 ? 0 : (page - 1) * pageSize + 1;
@@ -340,21 +349,42 @@ export function LeadsTableClient({
       </div>
 
       {selectedIds.length > 0 ? (
-        <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm">
+        <div className="sticky bottom-16 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2.5 text-sm shadow-sm md:bottom-4">
           <span>
             <strong>{selectedIds.length}</strong> lead
-            {selectedIds.length === 1 ? "" : "s"} selected (bulk queueing arrives
-            in Phase 3).
+            {selectedIds.length === 1 ? "" : "s"} selected
           </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setSelectedIds([])}
-          >
-            Clear selection
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              onClick={() => setQueueOpen(true)}
+            >
+              <SendIcon data-icon="inline-start" />
+              Add to Queue
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setSelectedIds([])}
+            >
+              Clear
+            </Button>
+          </div>
         </div>
       ) : null}
+
+      <BulkQueueDialog
+        open={queueOpen}
+        onOpenChange={setQueueOpen}
+        selectedLeads={selectedLeads}
+        senderAccounts={senderAccounts}
+        templates={templates}
+        onQueued={(report) => {
+          if (report.queued > 0) {
+            setSelectedIds([]);
+          }
+        }}
+      />
 
       {leads.length === 0 ? (
         <Empty className="border py-12">

@@ -12,13 +12,20 @@ import type { Tables } from "@/types/database";
 
 type SenderAccountCardProps = {
   account: Tables<"sender_accounts">;
+  queuedToday?: number;
+  sentToday?: number;
 };
 
 function formatHour(hour: number): string {
   return `${String(hour).padStart(2, "0")}:00`;
 }
 
-export function SenderAccountCard({ account }: SenderAccountCardProps) {
+export function SenderAccountCard({
+  account,
+  queuedToday = 0,
+  sentToday = 0,
+}: SenderAccountCardProps) {
+  const usedToday = queuedToday + sentToday;
   const channelLabel =
     account.channel === "whatsapp"
       ? "WhatsApp"
@@ -83,9 +90,11 @@ export function SenderAccountCard({ account }: SenderAccountCardProps) {
       </CardContent>
 
       <CardFooter className="justify-between text-xs">
-        <span className="text-muted-foreground">Daily limit</span>
-        <span className="font-semibold text-foreground">
-          {account.daily_limit} / day
+        <span className="text-muted-foreground">
+          Today ({queuedToday} queued · {sentToday} sent)
+        </span>
+        <span className="font-semibold tabular-nums text-foreground">
+          {usedToday} / {account.daily_limit}
         </span>
       </CardFooter>
     </Card>

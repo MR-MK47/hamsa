@@ -1,10 +1,12 @@
 import { redirect } from "next/navigation";
+import { DateTime } from "luxon";
 import {
   CheckCircle2Icon,
   ClockIcon,
   UsersIcon,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { getLocalDayKey, getTodayKeyInZone } from "@/lib/scheduler";
 import {
   Card,
   CardDescription,
@@ -22,48 +24,66 @@ export default async function OverviewPage() {
     redirect("/login");
   }
 
-  const now = new Date();
-  const startOfTodayUtc = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
-  );
-  const startOfTomorrowUtc = new Date(startOfTodayUtc);
-  startOfTomorrowUtc.setUTCDate(startOfTomorrowUtc.getUTCDate() + 1);
+  const nowIso = new Date().toISOString();
+  const lookbackIso = DateTime.utc().minus({ days: 2 }).toISO()!;
+  const lookaheadIso = DateTime.utc().plus({ days: 2 }).toISO()!;
 
-  const [
-    totalLeadsResult,
-    queuedTodayResult,
-    sentTodayResult,
-    senderAccountsResult,
-  ] = await Promise.all([
-    supabase.from("leads").select("*", { count: "exact", head: true }),
-    supabase
-      .from("outreach_tasks")
-      .select("*", { count: "exact", head: true })
-      .in("status", ["queued", "notified"])
-      .gte("scheduled_for", startOfTodayUtc.toISOString())
-      .lt("scheduled_for", startOfTomorrowUtc.toISOString()),
-    supabase
-      .from("outreach_tasks")
-      .select("*", { count: "exact", head: true })
-      .eq("status", "sent")
-      .gte("sent_at", startOfTodayUtc.toISOString())
-      .lt("sent_at", startOfTomorrowUtc.toISOString()),
-    supabase
-      .from("sender_accounts")
-      .select("*")
-      .order("channel", { ascending: false })
-      .order("label", { ascending: true }),
-  ]);
+  const [totalLeadsResult, recentTasksResult, senderAccountsResult] =
+    await Promise.all([
+      supabase.from("leads").select("*", { count: "exact", head: true }),
+      supabase
+        .from("outreach_tasks")
+        .select("sender_account_id, status, scheduled_for, sent_at")
+        .in("status", ["queued", "notified", "sent"])
+        .or(
+          `and(scheduled_for.gte.${lookbackIso},scheduled_for.lte.${lookaheadIso}),and(sent_at.gte.${lookbackIso},sent_at.lte.${lookaheadIso})`
+        ),
+      supabase
+        .from("sender_accounts")
+        .select("*")
+        .order("channel", { ascending: false })
+        .order("label", { ascending: true }),
+    ]);
 
   if (totalLeadsResult.error) throw totalLeadsResult.error;
-  if (queuedTodayResult.error) throw queuedTodayResult.error;
-  if (sentTodayResult.error) throw sentTodayResult.error;
+  if (recentTasksResult.error) throw recentTasksResult.error;
   if (senderAccountsResult.error) throw senderAccountsResult.error;
 
   const totalLeads = totalLeadsResult.count ?? 0;
-  const queuedToday = queuedTodayResult.count ?? 0;
-  const sentToday = sentTodayResult.count ?? 0;
   const senderAccounts = senderAccountsResult.data ?? [];
+  const recentTasks = recentTasksResult.data ?? [];
+
+  const countsBySender = new Map<
+    string,
+    { queuedToday: number; sentToday: number }
+  >();
+
+  let totalQueuedToday = 0;
+  let totalSentToday = 0;
+
+  for (const account of senderAccounts) {
+    const todayKey = getTodayKeyInZone(account.timezone, nowIso);
+    let queuedToday = 0;
+    let sentToday = 0;
+
+    for (const task of recentTasks) {
+      if (task.sender_account_id !== account.id) continue;
+      if (task.status === "queued" || task.status === "notified") {
+        if (getLocalDayKey(task.scheduled_for, account.timezone) === todayKey) {
+          queuedToday += 1;
+        }
+      } else if (task.status === "sent") {
+        const refIso = task.sent_at ?? task.scheduled_for;
+        if (getLocalDayKey(refIso, account.timezone) === todayKey) {
+          sentToday += 1;
+        }
+      }
+    }
+
+    countsBySender.set(account.id, { queuedToday, sentToday });
+    totalQueuedToday += queuedToday;
+    totalSentToday += sentToday;
+  }
 
   const metrics = [
     {
@@ -74,14 +94,14 @@ export default async function OverviewPage() {
     },
     {
       label: "Queued Today",
-      value: queuedToday,
-      description: "Scheduled for today (UTC)",
+      value: totalQueuedToday,
+      description: "In each sender's local timezone",
       icon: ClockIcon,
     },
     {
       label: "Sent Today",
-      value: sentToday,
-      description: "Marked sent today (UTC)",
+      value: totalSentToday,
+      description: "In each sender's local timezone",
       icon: CheckCircle2Icon,
     },
   ];
@@ -130,9 +150,17 @@ export default async function OverviewPage() {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {senderAccounts.map((account) => (
-            <SenderAccountCard key={account.id} account={account} />
-          ))}
+          {senderAccounts.map((account) => {
+            const counts = countsBySender.get(account.id);
+            return (
+              <SenderAccountCard
+                key={account.id}
+                account={account}
+                queuedToday={counts?.queuedToday ?? 0}
+                sentToday={counts?.sentToday ?? 0}
+              />
+            );
+          })}
         </div>
       </section>
     </div>

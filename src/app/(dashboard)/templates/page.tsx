@@ -1,28 +1,35 @@
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/hamsa/page-header";
+import { TemplatesClient } from "@/components/hamsa/templates-client";
 
-export default function TemplatesPage() {
+export default async function TemplatesPage() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const { data: templates, error } = await supabase
+    .from("message_templates")
+    .select("*")
+    .eq("owner_id", user.id)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Templates"
-        description="Manage reusable WhatsApp and LinkedIn message templates with merge fields."
+        description="Reusable WhatsApp and LinkedIn messages with variables and spintax."
       />
-      <Card>
-        <CardHeader>
-          <Badge variant="secondary">Coming in Phase 2</Badge>
-          <CardTitle>Message templates</CardTitle>
-          <CardDescription>
-            Template creation, editing, and preview helpers will live here.
-          </CardDescription>
-        </CardHeader>
-      </Card>
+      <TemplatesClient templates={templates ?? []} />
     </div>
   );
 }

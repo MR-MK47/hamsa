@@ -10,6 +10,7 @@ import {
   Loader2Icon,
   MessageSquarePlusIcon,
   SaveIcon,
+  SendIcon,
   Trash2Icon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -39,6 +40,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { LeadStatusSelect } from "@/components/hamsa/lead-status-select";
+import { BulkQueueDialog } from "@/components/hamsa/bulk-queue-dialog";
 
 export type TaskWithSender = Tables<"outreach_tasks"> & {
   sender_accounts: Pick<Tables<"sender_accounts">, "label" | "color_hex"> | null;
@@ -48,6 +50,8 @@ type LeadDetailClientProps = {
   lead: Tables<"leads">;
   activities: Tables<"activity_logs">[];
   tasks: TaskWithSender[];
+  senderAccounts: Tables<"sender_accounts">[];
+  templates: Tables<"message_templates">[];
 };
 
 const NOTE_CHANNEL_ITEMS = [
@@ -87,11 +91,14 @@ export function LeadDetailClient({
   lead,
   activities,
   tasks,
+  senderAccounts,
+  templates,
 }: LeadDetailClientProps) {
   const router = useRouter();
   const [isSaving, startSaving] = useTransition();
   const [isAddingNote, startAddingNote] = useTransition();
   const [isDeleting, startDeleting] = useTransition();
+  const [queueOpen, setQueueOpen] = useState(false);
 
   const [fullName, setFullName] = useState(lead.full_name);
   const [firstName, setFirstName] = useState(lead.first_name ?? "");
@@ -216,6 +223,10 @@ export function LeadDetailClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => setQueueOpen(true)}>
+            <SendIcon data-icon="inline-start" />
+            Queue Message
+          </Button>
           <LeadStatusSelect
             leadId={lead.id}
             status={lead.global_status}
@@ -233,6 +244,14 @@ export function LeadDetailClient({
           </Button>
         </div>
       </div>
+
+      <BulkQueueDialog
+        open={queueOpen}
+        onOpenChange={setQueueOpen}
+        selectedLeads={[lead]}
+        senderAccounts={senderAccounts}
+        templates={templates}
+      />
 
       {/* Quick Copy Bar (Copy-First) */}
       <div className="flex flex-wrap items-center gap-2">
@@ -470,7 +489,7 @@ export function LeadDetailClient({
             <CardContent>
               {tasks.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  No outreach tasks yet. Bulk queueing arrives in Phase 3.
+                  No outreach tasks yet. Click Queue Message above to schedule one.
                 </p>
               ) : (
                 <div className="flex flex-col gap-3">

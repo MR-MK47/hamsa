@@ -28,27 +28,43 @@ export default async function LeadDetailPage({ params }: LeadDetailPageProps) {
     redirect("/login");
   }
 
-  const [{ data: lead, error: leadError }, { data: activities }, { data: tasks }] =
-    await Promise.all([
-      supabase
-        .from("leads")
-        .select("*")
-        .eq("id", id)
-        .eq("owner_id", user.id)
-        .single(),
-      supabase
-        .from("activity_logs")
-        .select("*")
-        .eq("lead_id", id)
-        .eq("owner_id", user.id)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("outreach_tasks")
-        .select("*, sender_accounts(label, color_hex)")
-        .eq("lead_id", id)
-        .eq("owner_id", user.id)
-        .order("scheduled_for", { ascending: false }),
-    ]);
+  const [
+    { data: lead, error: leadError },
+    { data: activities },
+    { data: tasks },
+    { data: senderAccounts },
+    { data: templates },
+  ] = await Promise.all([
+    supabase
+      .from("leads")
+      .select("*")
+      .eq("id", id)
+      .eq("owner_id", user.id)
+      .single(),
+    supabase
+      .from("activity_logs")
+      .select("*")
+      .eq("lead_id", id)
+      .eq("owner_id", user.id)
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("outreach_tasks")
+      .select("*, sender_accounts(label, color_hex)")
+      .eq("lead_id", id)
+      .eq("owner_id", user.id)
+      .order("scheduled_for", { ascending: false }),
+    supabase
+      .from("sender_accounts")
+      .select("*")
+      .eq("owner_id", user.id)
+      .order("channel", { ascending: false })
+      .order("label", { ascending: true }),
+    supabase
+      .from("message_templates")
+      .select("*")
+      .eq("owner_id", user.id)
+      .order("created_at", { ascending: false }),
+  ]);
 
   if (leadError || !lead) {
     notFound();
@@ -59,6 +75,8 @@ export default async function LeadDetailPage({ params }: LeadDetailPageProps) {
       lead={lead}
       activities={activities ?? []}
       tasks={(tasks ?? []) as TaskWithSender[]}
+      senderAccounts={senderAccounts ?? []}
+      templates={templates ?? []}
     />
   );
 }
