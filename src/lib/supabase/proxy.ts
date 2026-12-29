@@ -14,6 +14,17 @@ function redirectWithCookies(
 }
 
 export async function updateSession(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const isPublicApiRoute =
+    pathname === "/api/dispatch" ||
+    pathname.startsWith("/api/dispatch/") ||
+    pathname === "/api/webhooks/email" ||
+    pathname.startsWith("/api/webhooks/email/");
+
+  if (isPublicApiRoute) {
+    return NextResponse.next({ request });
+  }
+
   let supabaseResponse = NextResponse.next({
     request,
   });
@@ -52,7 +63,6 @@ export async function updateSession(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const user = data?.claims;
 
-  const { pathname } = request.nextUrl;
   const isLoginRoute = pathname === "/login" || pathname.startsWith("/login/");
 
   if (!user && !isLoginRoute) {

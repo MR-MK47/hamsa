@@ -4,16 +4,21 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Papa from "papaparse";
 import {
+  BellRingIcon,
+  CheckIcon,
+  CopyIcon,
   DatabaseBackupIcon,
   DownloadIcon,
   FileSpreadsheetIcon,
   Loader2Icon,
   SaveIcon,
+  WebhookIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   exportFullBackup,
   exportLeadsForCsv,
+  sendTestTelegramAlert,
   updateSenderAccount,
 } from "@/actions/settings";
 import { ANDROID_PACKAGE_OPTIONS, COMMON_TIMEZONES } from "@/lib/constants";
@@ -41,6 +46,13 @@ import {
 import { Switch } from "@/components/ui/switch";
 
 type SenderAccountRow = Tables<"sender_accounts">;
+
+export type IntegrationStatus = {
+  telegramBotToken: boolean;
+  telegramChatId: boolean;
+  cronSecret: boolean;
+  plusvibeWebhookSecret: boolean;
+};
 
 const ANDROID_ITEMS = ANDROID_PACKAGE_OPTIONS.map((opt) => ({
   label: opt.label,
@@ -277,13 +289,112 @@ function SenderAccountEditorCard({ account }: { account: SenderAccountRow }) {
   );
 }
 
+function CopyableEndpointField({
+  id,
+  label,
+  helper,
+  url,
+}: {
+  id: string;
+  label: string;
+  helper: string;
+  url: string;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      toast.success(`Copied ${label} URL.`);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      toast.error("Could not copy to clipboard.");
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="text-sm font-medium">
+          {label}
+        </label>
+        <span className="text-xs text-muted-foreground">{helper}</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <Input
+          id={id}
+          readOnly
+          value={url}
+          className="font-mono text-xs"
+          onFocus={(e) => e.currentTarget.select()}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={handleCopy}
+          className="shrink-0"
+        >
+          {copied ? (
+            <CheckIcon data-icon="inline-start" className="text-emerald-600" />
+          ) : (
+            <CopyIcon data-icon="inline-start" />
+          )}
+          {copied ? "Copied" : "Copy"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function StatusBadge({ label, configured }: { label: string; configured: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-md border px-3 py-2">
+      <code className="truncate text-xs">{label}</code>
+      <Badge
+        variant={configured ? "secondary" : "outline"}
+        className={
+          configured
+            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+            : "border-amber-500/40 text-amber-700 dark:text-amber-400"
+        }
+      >
+        {configured ? "Configured" : "Missing"}
+      </Badge>
+    </div>
+  );
+}
+
 export function SettingsClient({
   accounts,
+  appUrl,
+  integrations,
 }: {
   accounts: SenderAccountRow[];
+  appUrl: string;
+  integrations: IntegrationStatus;
 }) {
   const [isExportingJson, startJsonExport] = useTransition();
   const [isExportingCsv, startCsvExport] = useTransition();
+  const [isTestingTelegram, startTelegramTest] = useTransition();
+
+  const normalizedBaseUrl = appUrl.trim().replace(/\/+$/, "");
+  const dispatchUrl = `${normalizedBaseUrl}/api/dispatch`;
+  const emailWebhookUrl = `${normalizedBaseUrl}/api/webhooks/email`;
+  const telegramReady =
+    integrations.telegramBotToken && integrations.telegramChatId;
+
+  function handleTestTelegram() {
+    startTelegramTest(async () => {
+      const result = await sendTestTelegramAlert();
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Test Telegram alert sent! Check your Telegram chat.");
+    });
+  }
 
   function handleFullJsonBackup() {
     startJsonExport(async () => {
@@ -335,6 +446,81 @@ export function SettingsClient({
             <SenderAccountEditorCard key={account.id} account={account} />
           ))}
         </div>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <WebhookIcon className="size-5 text-muted-foreground" />
+              <CardTitle>Integrations &amp; Endpoints</CardTitle>
+            </div>
+            <CardDescription>
+              Connect cron-job.org to trigger due Telegram alerts and PlusVibe
+              to sync email replies and auto-stop sequences. Secret values stay
+              strictly on the server.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-5">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <CopyableEndpointField
+                id="endpoint-dispatch"
+                label="Cron Dispatch URL"
+                helper="GET · cron-job.org"
+                url={dispatchUrl}
+              />
+              <CopyableEndpointField
+                id="endpoint-email-webhook"
+                label="Email Webhook URL"
+                helper="POST · PlusVibe"
+                url={emailWebhookUrl}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <StatusBadge
+                label="TELEGRAM_BOT_TOKEN"
+                configured={integrations.telegramBotToken}
+              />
+              <StatusBadge
+                label="TELEGRAM_CHAT_ID"
+                configured={integrations.telegramChatId}
+              />
+              <StatusBadge
+                label="CRON_SECRET"
+                configured={integrations.cronSecret}
+              />
+              <StatusBadge
+                label="PLUSVIBE_WEBHOOK_SECRET"
+                configured={integrations.plusvibeWebhookSecret}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <p className="text-xs text-muted-foreground">
+                {telegramReady
+                  ? "Verify that your Telegram bot can deliver alerts and open your queue."
+                  : "Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in your environment to enable alerts."}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleTestTelegram}
+                disabled={isTestingTelegram || !telegramReady}
+              >
+                {isTestingTelegram ? (
+                  <Loader2Icon
+                    data-icon="inline-start"
+                    className="animate-spin"
+                  />
+                ) : (
+                  <BellRingIcon data-icon="inline-start" />
+                )}
+                Send Test Telegram Alert
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </section>
 
       <section className="flex flex-col gap-3">

@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { sendTelegramTestMessage } from "@/lib/telegram";
 import type { ActionResult } from "@/actions/leads";
 import type { Tables } from "@/types/database";
 
@@ -240,6 +242,43 @@ export async function exportLeadsForCsv(): Promise<
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Failed to export leads.",
+    };
+  }
+}
+
+export async function sendTestTelegramAlert(): Promise<
+  ActionResult<{ messageId: number | null }>
+> {
+  const { supabase, user, error: authError } = await requireUser();
+  if (!supabase || !user) {
+    return { ok: false, error: authError ?? "Unauthorized." };
+  }
+
+  const envUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  let appUrl = envUrl ? envUrl.replace(/\/+$/, "") : "";
+
+  if (!appUrl) {
+    const reqHeaders = await headers();
+    const host =
+      reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host") ?? "";
+    const proto =
+      reqHeaders.get("x-forwarded-proto") ??
+      (host.startsWith("localhost") || host.startsWith("127.0.0.1")
+        ? "http"
+        : "https");
+    appUrl = host ? `${proto}://${host}` : "http://localhost:3000";
+  }
+
+  try {
+    const result = await sendTelegramTestMessage(appUrl);
+    return { ok: true, data: { messageId: result.messageId } };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to send Telegram test alert.",
     };
   }
 }
