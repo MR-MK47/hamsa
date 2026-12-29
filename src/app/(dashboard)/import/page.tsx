@@ -1,28 +1,25 @@
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import { CsvImporterClient } from "@/components/hamsa/csv-importer-client";
 import { PageHeader } from "@/components/hamsa/page-header";
 
-export default function ImportPage() {
+export default async function ImportPage() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Import"
-        description="Upload CSV lead lists, normalize phone numbers, and deduplicate automatically."
+        title="Import CSV"
+        description="Map columns, normalize phone numbers to E.164, and deduplicate leads automatically."
       />
-      <Card>
-        <CardHeader>
-          <Badge variant="secondary">Coming in Phase 2</Badge>
-          <CardTitle>CSV importer</CardTitle>
-          <CardDescription>
-            Column mapping, E.164 phone parsing, and safe batch lead imports will live here.
-          </CardDescription>
-        </CardHeader>
-      </Card>
+      <CsvImporterClient />
     </div>
   );
 }

@@ -1,28 +1,35 @@
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/hamsa/page-header";
+import { SettingsClient } from "@/components/hamsa/settings-client";
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const { data: accounts, error } = await supabase
+    .from("sender_accounts")
+    .select("*")
+    .eq("owner_id", user.id)
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Settings"
-        description="Configure sender account daily limits, sending windows, and notification preferences."
+        description="Manage your sender accounts, sending windows, and local backups."
       />
-      <Card>
-        <CardHeader>
-          <Badge variant="secondary">Coming in Phase 3</Badge>
-          <CardTitle>Workspace settings</CardTitle>
-          <CardDescription>
-            Sender account rules, timezone windows, and Telegram/webhook controls will live here.
-          </CardDescription>
-        </CardHeader>
-      </Card>
+      <SettingsClient accounts={accounts ?? []} />
     </div>
   );
 }
